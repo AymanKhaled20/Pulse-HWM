@@ -56,8 +56,12 @@ class SessionManager:
             self._adopt(result, provider="password")
         return result
 
-    def recover(self, email: str, challenge: str = "") -> AuthResult:
-        return self._client.recover(email, code_challenge=challenge)
+    def recover(
+        self, email: str, challenge: str = "", new_password: str = ""
+    ) -> AuthResult:
+        return self._client.recover(
+            email, code_challenge=challenge, new_password=new_password
+        )
 
     def sign_in(self, email: str, password: str) -> AuthResult:
         result = self._client.sign_in_with_password(email, password)
@@ -113,6 +117,23 @@ class SessionManager:
         self._store.clear_refresh_token()
         self.tokens = None
         self.session_info = Session()
+
+    def delete_account(self) -> AuthResult:
+        """Erase the cloud account, then forget the local session — the
+        server has already revoked every token, so there is nothing to
+        log out of. Local monitoring data on this PC is untouched."""
+        if self.tokens is None:
+            return AuthResult(error="sign in first to delete your account")
+        result = self._client.delete_account(self.tokens.access_token)
+        if result.status == 401 and self.try_resume(force=True):
+            # the access token expired since the last sync refreshed it;
+            # same one-retry contract as the sync engine and update checker
+            result = self._client.delete_account(self.tokens.access_token)
+        if result.ok:
+            self._store.clear_refresh_token()
+            self.tokens = None
+            self.session_info = Session()
+        return result
 
     # —— access token for REST calls ———————————————————————————————————
     def bearer(self) -> str:

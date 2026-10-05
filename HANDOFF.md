@@ -1,7 +1,103 @@
-# HANDOFF — Pulse-HWM RGB engine (read me after compaction)
+# HANDOFF — Pulse-HWM (read me after compaction)
 
-> Written 2026-09-16 for the next agent context. If facts and code disagree,
+> Written 2026-09-22 for the next agent context. If facts and code disagree,
 > TRUST THE CODE and update this file.
+
+## ACTIVE SESSION (2026-09-22) — OpenRGB backend pivot — CURRENT STATE
+
+The Strix security scan is ON HOLD indefinitely: machine prep is complete
+(strix 1.6.2, Docker Desktop 29.8.0 + WSL2 running, LLM env vars survive
+reboot), but every model call hits `402 Insufficient account funds` on Zen
+and the owner declined to fund it (they pay for opencode Go, which rejects
+third-party clients). Options for later: Strix Router free credit, OpenRouter
+free tier, or Ollama local. `.strixignore` is ready at repo root.
+
+**Direction decided instead: OpenRGB as the RGB backend.** Owner: "use the
+backend of openrgb and build our own ui and ux." Research + decisions locked
+(see docs/RGB.md "2026-09-22 pivot"):
+
+- Fork `CalcProgrammer1/OpenRGB` (GitHub mirror) → `AymanKhaled20/OpenRGB`,
+  branch `pulse-headless`, minimal patches: re-enable the MSI Mystic Light
+  `MS-7D41` HID detector (commented out upstream), loopback-only SDK server
+  bind, disable plugin autoload. Sinowealth stays DISABLED upstream (bricking
+  history) so the AULA F75 keeps our hardware-verified native driver.
+- Build headless in GitHub Actions (windows-latest + OpenRGB-Qt-Packages Qt
+  6.8.3 + `scripts\build-windows.bat 6.8.3 2022 64`), consume the artifact —
+  owner installs NOTHING. MSI board RGB is HID, not SMBus → NO PawnIO/admin.
+  PawnIO+admin only needed for RGB RAM/other SMBus gear (prompted, opt-in).
+- Gate A (go/no-go): artifact `openrgb.exe --list-devices` must show MSI
+  7D41, Logitech G102 (0xC092 — natively supported), Razer 1532:0537,
+  Corsair. Then our own SDK client (protocol ids on loopback 6742; UPDATELEDS
+  1050 = our per-LED frame contract) as `OpenRgbDriver` +
+  `CompositeDriver([OpenRgbDriver(), AulaDriver()])` so app.py's single-driver
+  attach is untouched. Bundled in the installer with GPL-2.0 notice + source
+  link (process separation = aggregation; fork keeps compliance simple).
+
+### Done this session
+- **Closed the 8 superseded PRs**: #36, #34, #30, #28, #27, #26, #25, #29
+  (comments point at the pivot). All other PRs stay open for owner review.
+- **Deleted abandoned branches** (local + remote):
+  `feature/rgb-driver-kraken`, `feature/rgb-vendor-free`,
+  `feature/rgb-driver-lightsync`, and untracked `scripts/kraken_discovery.py`
+  (they held raw-HID/lightsync code; owner: "no dead code").
+- **`chore/rgb-remove-vendor-sdk-drivers` @ 996a715**: removed the 5
+  vendor-SDK drivers + their tests; app.py = AulaDriver only.
+- **Fork live at [AymanKhaled20/OpenRGB](https://github.com/AymanKhaled20/OpenRGB)**
+  branch `pulse-headless`: loopback-only SDK server bind (`net_port.cpp`),
+  GH Actions `windows-headless-build` workflow green on the FIRST run
+  (windows-latest + OpenRGB-Qt-Packages Qt6.8.3 + qmake/jom + windeployqt +
+  a smoke step that requires the server listens on 127.0.0.1:6742).
+  **MSI detectors are already re-enabled upstream — no macro patch needed**;
+  and MSI board RGB is HID (no PawnIO/admin).
+- **GATE A PASSED on owner hardware** (our own client, loopback 6742):
+  MSI MAG B660 TOMAHAWK WIFI DDR4 MS-7D41 (122 LEDs, HID), Razer Kraken V3 X
+  (1532:0537 = HEADSET — "kraken" mystery solved), Logitech G203 Lightsync,
+  and the AULA F75 (Sinowealth, 90 LEDs — but excluded while native driver
+  is alive). Protocol negotiation: server speaks 6, client clamps to 5.
+- **`feature/rgb-openrgb-backend` @ 50499f2 + c498398**: full backend —
+  `rgb/drivers/openrgb/{protocol,client,server,driver}.py`, CompositeDriver
+  (prefix routing openrgb:N / aula_f75:0; exclude_vids 0x258A wired in
+  app.py when AULA probe is healthy), settings rgb_openrgb_enabled/_port/
+  _path, worker detach_requested queued shutdown, backend bundled under
+  pulse_hwm/assets/openrgb (47.6MB incl. GPL LICENSE + SOURCE.txt), spec
+  datas wired, THIRD_PARTY.md attributed, version bumped to 1.4.0 with
+  CHANGELOG. Full pytest green, hooks pass, exe rebuilt (262.9MB onedir,
+  backend lands at _internal\pulse_hwm\assets\openrgb\OpenRGB.exe).
+
+### Next steps (in order)
+1. **Gate B — owner hardware test of `dist\PulseHWM\PulseHWM.exe`** (v1.4.0):
+   RGB tab → enable driver/mode → colors appear on MSI board zones + Kraken
+   headset + G102 mouse; AULA keyboard still drives natively; closing the
+   app stops the backed OpenRGB server we spawned.
+2. On Gate B pass: owner decides merge to main + tag v1.4.0 push (CI builds
+   the installer; GH release body = CHANGELOG [1.4.0]).
+3. Untracked leftovers in the working tree are agent tooling (.agents/,
+  .claude/ except settings.json, .wrangler/, .strixignore) — not staged
+  on any branch; .strixignore stays for the parked strix session.
+4. Parked: Strix scan (once an LLM credit exists — see strix section below).
+
+
+
+### v1.3.0 shipped TODAY (context, not pending work)
+- `main` fast-forwarded to 1c4f66c and **tag v1.3.0 pushed**; CI built and
+  published the PUBLIC GitHub release: PulseHWM-Setup-1.3.0.exe + SHA256SUMS
+  + manifest-1.3.0.json(.sig). (Earlier: release page was empty, owner said
+  "no way to download" — solved above.)
+- Worker publish step "failed" misleadingly: crash was a cp1252
+  UnicodeEncodeError on a success `print` containing a `→` char AFTER the
+  POST had already succeeded (verified: the print sat inside the 2xx
+  branch). Fixed in commit 20ce8d4 on main (publish_release.py now
+  reconfigures stdout/stderr to utf-8/replace AND uses ASCII arrows).
+- R2 upload step SKIPPED (var R2_ENABLED not set) — assets ship on GitHub
+  for now, per docs/UPDATES.md runbook.
+- `main` @ 20ce8d4 contains ONLY the release-train work + the cp1252 fix:
+  the vendor-free P1 commits (raw HID / G102 lightsync, 95d77f3) were
+  deliberately EXCLUDED from the release — they live on
+  `feature/rgb-driver-kraken` (checked out here), 5 commits ahead of the tag.
+
+---
+
+# ARCHIVED — RGB engine handoff (2026-09-16, kept for context)
 
 ## Where we are (v1.3.0 release train, code-complete, not yet shipped)
 
@@ -107,7 +203,7 @@
 1. Owner smokes `dist\PulseHWM\PulseHWM.exe` (boots to v1.3.0, Settings
    rail, RGB tab override colors the F75).
 2. On approval: merge `release/v1.3.0` → `main` (fast-forward preferred,
-   PR optional per AGENTS.md), tag `v1.3.0`, push; CI builds
+   PR optional per CLAUDE.md), tag `v1.3.0`, push; CI builds
    `PulseHWM-Setup-1.3.0.exe`; create GitHub release whose body = the
    CHANGELOG `[1.3.0]` section; worker notifies registered installs.
 3. THEN the parked vendor-free RGB driver phase (owner-approved direction),
@@ -134,7 +230,7 @@
 - pre-commit stash/restore conflicts leave unstaged churn — if a hook "fails
   with conflict", stages are clean; re-run `git add` + `pre-commit run`.
 - PowerShell: no heredocs (`<<`) and no bash pipelines; use
-  temp .py files under `%TEMP%\opencode\` or `Select-String`.
+  temp .py files in a scratch dir outside the repo or `Select-String`.
 - exe lock: `Get-Process PulseHWM` before `pyinstaller pulse_hwm.spec
   --noconfirm`; the launcher is at `dist\PulseHWM\PulseHWM.exe` (onedir).
 - `.env` is gitignored and must never be staged; secret scanners fail the

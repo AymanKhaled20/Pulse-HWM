@@ -1,9 +1,9 @@
 """Driver registry.
 
-Phase 3 ships the mechanism + a FakeDriver for tests/engine work. Real
-drivers (Aula, Razer, Corsair, MSI, ASUS, Logitech) individually append to
-BUILTIN_DRIVERS in their own phases — one registry entry each, so no driver
-phase touches another's code.
+Each driver family lands with exactly one registry entry (built in
+controllers/rgb_controller.py), so no driver touches another's code. The
+vendor-SDK, raw-HID and native AULA drivers were all removed in favor of the
+OpenRGB backend, which today is the only real entry.
 
 User drop-ins (%LOCALAPPDATA%/PulseHWM/plugins/rgb/*.py) are loaded in a
 later phase behind the rgb_allow_external_plugins toggle; the discovery
@@ -72,20 +72,34 @@ class DriverRegistry:
     ) -> None:
         self._classes = driver_classes
         self._drivers: dict[str, RgbDriver] = {}
+        # last load() problems, for the UI status strip ([] = none)
+        self.last_errors: list[str] = []
 
     def load(self) -> list[RgbDriver]:
-        """Instantiate all classes; skip + record failures. Idempotent."""
+        """Instantiate all entries; skip + record failures. Idempotent.
+
+        Entries may be driver CLASSES (the registry constructs them) or
+        pre-built INSTANCES — the RGB controller hands in OpenRgbDriver as
+        an instance because it needs a constructor argument (the port).
+        """
         self._drivers.clear()
         errors: list[str] = []
-        for cls in self._classes:
+        for entry in self._classes:
+            is_class = isinstance(entry, type)
+            label = entry.__name__ if is_class else type(entry).__name__
             try:
-                driver = cls()
+                driver = entry() if is_class else entry
                 if not driver.driver_id:
-                    errors.append(f"{cls.__name__}: empty driver_id")
+                    errors.append(f"{label}: empty driver_id")
+                    continue
+                if driver.driver_id in self._drivers:
+                    # first registration wins: a later entry shadowing an
+                    # already-built instance would silently swap transports
+                    errors.append(f"{label}: duplicate driver_id")
                     continue
                 self._drivers[driver.driver_id] = driver
             except Exception as exc:  # one bad import/ctor must not stop all
-                errors.append(f"{cls.__name__}: {exc}")
+                errors.append(f"{label}: {exc}")
         self.last_errors = errors
         return self.available()
 
@@ -105,7 +119,3 @@ class DriverRegistry:
             except Exception:
                 continue
         return result
-
-
-# last discover() errors, for the UI status strip ("" = no problems)
-DriverRegistry.last_errors = []

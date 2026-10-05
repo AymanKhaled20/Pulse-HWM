@@ -6,6 +6,7 @@ import { sha256Hex } from "../lib/hash.js";
 import { makeIntent } from "../lib/ints.js";
 import { providerProfile } from "../lib/providers.js";
 import { handoffHtml } from "../lib/html.js";
+import { AGE_REQUIRED_MSG } from "./auth.js";
 
 // â”€â”€ OAuth provider authorize/callback â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
@@ -13,12 +14,20 @@ async function oauthAuthorize(env, url, origin) {
   const provider = url.searchParams.get("provider") || "";
   const challenge = url.searchParams.get("code_challenge") || "";
   if (!provider || !challenge) return fail(400, "provider and code_challenge required");
+  // reject unknown providers BEFORE writing a state row, so anonymous
+  // junk requests can't fill the table
+  if (provider !== "google" && provider !== "github") {
+    return fail(400, "unsupported provider");
+  }
+  // the app's 16+ age gate ran before opening this URL; remembered on
+  // the state so the callback may CREATE an account (see oauthCallback)
+  const ageConfirmed = url.searchParams.get("age_confirmed") === "1" ? 1 : 0;
   const state = randToken();
   await env.DB.prepare(
-    `INSERT INTO oauth_states (state, provider, code_challenge, app_code, expires_at)
-     VALUES (?, ?, ?, '', ?)`
+    `INSERT INTO oauth_states (state, provider, code_challenge, app_code, expires_at, age_confirmed)
+     VALUES (?, ?, ?, '', ?, ?)`
   )
-    .bind(state, provider, challenge, isoIn(900))
+    .bind(state, provider, challenge, isoIn(900), ageConfirmed)
     .run();
   let authorizeUrl;
   if (provider === "google") {
@@ -68,7 +77,8 @@ async function oauthCallback(env, url, provider) {
   if (row && row.provider === provider) {
     await env.DB.prepare(`DELETE FROM oauth_states WHERE state = ?`).bind(state).run();
   }
-  if (!code || !row || row.provider !== provider) {
+  // states live 15 minutes (see oauthAuthorize); an old one must not work
+  if (!code || !row || row.provider !== provider || row.expires_at < nowIso()) {
     return fail(400, "unknown or expired sign-in state");
   }
   const profile = await providerProfile(env, provider, code, url.origin);
@@ -81,18 +91,43 @@ async function oauthCallback(env, url, provider) {
     return handoffHtml(`${back}?error_description=${encodeURIComponent("provider did not share an email")}`, "Provider did not share an email - close this tab and try again.");
   const email = profile.email.toLowerCase();
 
-  let user = await env.DB.prepare(`SELECT id, email FROM users WHERE email = ?`)
+  let user = await env.DB.prepare(
+    `SELECT id, email, email_verified FROM users WHERE email = ?`
+  )
     .bind(email)
     .first();
+  if (user && !Number(user.email_verified)) {
+    // Pre-hijack guard: an UNCONFIRMED row was made by someone who typed
+    // this email into the signup form but never proved they own it. The
+    // provider just proved the real owner is here, so the stranger's
+    // password must not survive into the owner's account.
+    // This also completes the account, so record the 16+ confirmation
+    // when this sign-in carried one (COALESCE keeps an earlier record).
+    await env.DB.prepare(
+      `UPDATE users SET password_hash = NULL, email_verified = 1,
+         age_confirmed_at = COALESCE(age_confirmed_at, ?)
+       WHERE id = ?`
+    )
+      .bind(Number(row.age_confirmed) ? nowIso() : null, user.id)
+      .run();
+  }
   if (!user) {
+    // creating a NEW account needs the app's 16+ confirmation; signing
+    // in to an existing one does not
+    if (!Number(row.age_confirmed)) {
+      return handoffHtml(
+        `${back}?error_description=${encodeURIComponent(AGE_REQUIRED_MSG)}`,
+        `Sign-in failed: ${AGE_REQUIRED_MSG}`
+      );
+    }
     // stable id from the provider identity (re-signing in recreates it)
     const id = "u" + (await sha256Hex(profile.uid)).slice(0, 32);
     user = { id, email };
     await env.DB.prepare(
-      `INSERT OR IGNORE INTO users (id, email, password_hash, provider, email_verified, created_at)
-       VALUES (?, ?, NULL, ?, 1, ?)`
+      `INSERT OR IGNORE INTO users (id, email, password_hash, provider, email_verified, created_at, age_confirmed_at)
+       VALUES (?, ?, NULL, ?, 1, ?, ?)`
     )
-      .bind(id, email, provider, nowIso())
+      .bind(id, email, provider, nowIso(), nowIso())
       .run();
   }
   // the app code is PKCE-bound like any other intent code

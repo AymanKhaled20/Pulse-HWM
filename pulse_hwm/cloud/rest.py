@@ -33,6 +33,10 @@ class AuthResult:
     # True only when the request never reached the server (offline/DNS
     # down): the caller must NOT treat this as a rejected session
     network_error: bool = False
+    # HTTP status of a refusal (0 = none / not recorded). delete_account
+    # uses it to tell an expired token (401: refresh and retry) apart from
+    # "sign in again first" (403: a refresh can't help)
+    status: int = 0
 
 
 def _parse_error(payload: object, fallback: str) -> str:
@@ -109,6 +113,10 @@ class CloudClient:
                 json={
                     "email": email,
                     "password": password,
+                    # the account tab's age gate ran before we got here
+                    # (ui/account_tab.py _age_gate_ok); the server refuses
+                    # new accounts without this. The birth date stays local.
+                    "age_confirmed": True,
                     # with confirm-email ON, the challenge binds the LATER
                     # verification-link code exchange to our parked verifier
                     **({"code_challenge": code_challenge} if code_challenge else {}),
@@ -193,16 +201,24 @@ class CloudClient:
                 "redirect_to": redirect_to,
                 "code_challenge": code_challenge,
                 "code_challenge_method": "s256",
+                # Google/GitHub can CREATE an account; the age gate ran first
+                "age_confirmed": "1",
             }
         )
         return f"{self._base}/auth/v1/authorize?{params}"
 
     def recover(
-        self, email: str, redirect_to: str = "", code_challenge: str = ""
+        self,
+        email: str,
+        redirect_to: str = "",
+        code_challenge: str = "",
+        new_password: str = "",
     ) -> AuthResult:
         """Send the 'reset password' email (link lands on redirect_to).
         With PKCE, the challenge is bound here and the link later
-        redirects with a code the parked verifier can exchange."""
+        redirects with a code the parked verifier can exchange.
+        new_password (optional) rides on that emailed link, so it only
+        becomes the account's password once the mailbox owner clicks it."""
         try:
             r = self._http.post(
                 "/auth/v1/recover",
@@ -210,6 +226,7 @@ class CloudClient:
                     "email": email.strip(),
                     **({"code_challenge": code_challenge} if code_challenge else {}),
                     **({"code_challenge_method": "s256"} if code_challenge else {}),
+                    **({"password": new_password} if new_password else {}),
                 },
                 params={"redirect_to": redirect_to} if redirect_to else None,
             )
@@ -230,6 +247,23 @@ class CloudClient:
             )
         except httpx.HTTPError:
             pass
+
+    def delete_account(self, access_token: str) -> AuthResult:
+        """Permanently erase the account and everything synced to it
+        (right to erasure). The server also revokes every session."""
+        try:
+            r = self._http.post(
+                "/auth/v1/delete_account",
+                headers={"Authorization": f"Bearer {access_token}"},
+            )
+        except httpx.HTTPError:
+            return AuthResult(error="network error reaching the auth server")
+        if r.status_code >= 400:
+            return AuthResult(
+                error=_parse_error(r.json(), "could not delete the account"),
+                status=r.status_code,
+            )
+        return AuthResult(ok=True)
 
     def user(self, access_token: str) -> AuthResult:
         try:

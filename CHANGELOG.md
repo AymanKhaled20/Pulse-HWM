@@ -9,6 +9,79 @@ contracts.
 The `## [x.y.z]` section of a release is machine-extracted and published as
 both the GitHub release body and the in-app update banner — write for users.
 
+## [Unreleased]
+
+### Added
+
+- **Redesigned RGB tab.** Pick OFF, EFFECTS, REACTIVE or OVERRIDE with one
+  click, and only the controls for that mode are shown, so everything you
+  see changes your lights.
+- **A color and speed for each device** in EFFECTS mode. Before, STATIC was
+  always yellow.
+- **New effects:** Rainbow, Spectrum Cycle and Wave.
+- **Live preview** of the colors Pulse is sending to each device, plus a
+  status line (`LIVE · 30 FPS · 2/2 DEVICES OK`) that names the device when
+  something goes wrong.
+- **REACTIVE settings are now editable:** which temperature to follow, the
+  cool and hot points and colors, and the alert flash. A readout shows the
+  current reading and the color it maps to.
+- Brightness is a slider at the top of the tab, and works in every mode.
+- **Delete your account** from the ACCOUNT tab. It permanently erases your
+  cloud account and everything synced to it, on every device. You must
+  have signed in within the last 48 hours. Data stored only on this PC is
+  kept.
+- **Age check:** you must be 16 or older to create an account. You enter
+  your date of birth in the app; it is never sent or stored.
+- **FORGOT PASSWORD can set a new password.** Type the new password before
+  clicking it, and it is applied when you click the emailed link.
+
+### Changed
+
+- Improved text contrast to meet accessibility (WCAG) guidelines.
+- Licence notices for the bundled fonts and components are now included.
+
+### Security
+
+- Closed a way someone could set up an account with your email address
+  before you confirmed it.
+- The update download never sends your sign-in token to GitHub.
+- Sign-in is hardened against several edge cases.
+
+### Fixed
+
+- The SPEED control in OVERRIDE did nothing; you can now choose the
+  override effect as well.
+- Imported effects work right away instead of after a restart.
+- Removed the confusing APPLY NOW and RECONSIDER NOW buttons. A single
+  RE-SEND button now tells you what it sent.
+- Pulse no longer stalls for up to 90 seconds at startup on PCs with no
+  RGB hardware.
+- Accounts left without a password can sign in again (use FORGOT
+  PASSWORD), and the error now says so instead of pointing to Google/GitHub.
+- More reliable GPU readings and fewer dashboard glitches.
+
+## [1.4.0] - 2026-09-22
+
+### Added
+
+- **OpenRGB backend**: all your RGB devices, the AULA keyboard included,
+  are now driven through a bundled headless OpenRGB fork — no MSI Center, no Synapse, no
+  iCUE required. The backend runs hidden, is loopback-restricted, and is
+  started automatically when a device needs a frame (first hardware
+  detection can take about a minute).
+- Broad, vendor-free device coverage via OpenRGB: MSI Mystic Light
+  motherboards (JRGB + onboard zones), Razer hardware, Logitech G203/G102
+  LIGHTSYNC mice, the AULA F75 keyboard, and all other OpenRGB-supported
+  devices on the machine. (The Razer Kraken V3 X headset is skipped: OpenRGB
+  can't drive it yet.)
+
+### Removed
+
+- The vendor-SDK drivers (Logitech Lighting SDK, Razer Chroma, Corsair
+  iCUE, MSI Mystic Light SDK, ASUS Aura), the experimental raw-HID
+  first-pass drivers, and the separate AULA F75 keyboard driver (OpenRGB
+  handles it now).
+
 ## [1.3.0] - 2026-09-16
 ### Added
 - **RGB controller with a native hardware driver** — Pulse now drives the

@@ -1,8 +1,11 @@
 from __future__ import annotations
 
-from PySide6.QtCore import QObject, QRunnable, Qt, QThreadPool, Signal
+from datetime import date
+
+from PySide6.QtCore import QDate, QObject, QRunnable, Qt, QThreadPool, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
+    QDateEdit,
     QGridLayout,
     QHBoxLayout,
     QLabel,
@@ -13,6 +16,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from pulse_hwm.cloud.age import AGE_BLOCK_SETTING, MIN_ACCOUNT_AGE, age_gate_error
 from pulse_hwm.cloud.oauth import OauthCoordinator
 from pulse_hwm.cloud.rest import AuthResult
 from pulse_hwm.cloud.session import SessionManager
@@ -77,7 +81,7 @@ class AccountTab(QWidget):
         self.setObjectName("root")
         self._session = session
         self._oauth = oauth
-        self._db = db  # unused now; kept so callers can pass it harmlessly
+        self._db = db  # remembers an under-age block (see _age_gate_ok)
         self._pool = QThreadPool.globalInstance()
         self._signals = _AuthSignals()
         self._signals.done.connect(self._on_auth_done)
@@ -115,23 +119,41 @@ class AccountTab(QWidget):
         self.password.setPlaceholderText("8+ characters")
         form.addWidget(self.password, 1, 1, 1, 3)
 
+        # Age gate: asked as a plain date of birth (not an "I am 16+" tick
+        # box, which nudges people toward the right answer). It starts
+        # EMPTY — the minimum date doubles as "not entered yet" — so
+        # nobody passes by accident. Only used locally, never sent.
+        form.addWidget(self._mk_label("BORN"), 2, 0)
+        self.birth_date = QDateEdit()
+        self.birth_date.setDisplayFormat("yyyy-MM-dd")
+        self.birth_date.setCalendarPopup(True)
+        self.birth_date.setMinimumDate(QDate(1900, 1, 1))
+        self.birth_date.setMaximumDate(QDate.currentDate())
+        self.birth_date.setSpecialValueText("date of birth (to create an account)")
+        self.birth_date.setDate(self.birth_date.minimumDate())
+        form.addWidget(self.birth_date, 2, 1, 1, 3)
+
         self.btn_sign_in = QPushButton("SIGN IN")
         self.btn_sign_up = QPushButton("CREATE ACCOUNT")
-        form.addWidget(self.btn_sign_in, 2, 1)
-        form.addWidget(self.btn_sign_up, 2, 2)
+        form.addWidget(self.btn_sign_in, 3, 1)
+        form.addWidget(self.btn_sign_up, 3, 2)
         self.btn_forgot = QPushButton("FORGOT PASSWORD?")
         self.btn_forgot.setObjectName("muted")
-        form.addWidget(self.btn_forgot, 2, 3)
+        self.btn_forgot.setToolTip(
+            "Emails you a sign-in link. Type a new password first to have\n"
+            "the link set it as your password too."
+        )
+        form.addWidget(self.btn_forgot, 3, 3)
 
         divider = QLabel("───  OR CONTINUE WITH  ───")
         divider.setObjectName("muted")
         divider.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        form.addWidget(divider, 3, 0, 1, 4)
+        form.addWidget(divider, 4, 0, 1, 4)
 
         self.btn_google = QPushButton("GOOGLE")
         self.btn_github = QPushButton("GITHUB")
-        form.addWidget(self.btn_google, 4, 1)
-        form.addWidget(self.btn_github, 4, 2)
+        form.addWidget(self.btn_google, 5, 1)
+        form.addWidget(self.btn_github, 5, 2)
         outer.addWidget(self._signed_out_form)
 
         # ── signed-in panel ──
@@ -152,6 +174,10 @@ class AccountTab(QWidget):
         self.btn_sign_out = QPushButton("SIGN OUT")
         grid.addWidget(self.btn_sync_now, 2, 1)
         grid.addWidget(self.btn_sign_out, 2, 2)
+        # right to erasure: removes the cloud account and all synced data
+        self.btn_delete_account = QPushButton("DELETE ACCOUNT")
+        self.btn_delete_account.setObjectName("danger")
+        grid.addWidget(self.btn_delete_account, 2, 3)
         outer.addWidget(self._signed_in_panel)
 
         self.feedback = QLabel("")
@@ -224,6 +250,7 @@ class AccountTab(QWidget):
         self.btn_google.clicked.connect(lambda: self._on_provider("google"))
         self.btn_github.clicked.connect(lambda: self._on_provider("github"))
         self.btn_sign_out.clicked.connect(self._on_sign_out)
+        self.btn_delete_account.clicked.connect(self._on_delete_account)
         self.btn_sync_now.clicked.connect(self.sync_requested)
         self.btn_cta_log_in.clicked.connect(self._cta_login)
         self.btn_install_now.clicked.connect(self.install_update_requested)
@@ -283,7 +310,33 @@ class AccountTab(QWidget):
             )
         )
 
+    def _entered_birth_date(self) -> date | None:
+        """The typed date of birth, or None while it is still blank."""
+        if self.birth_date.date() == self.birth_date.minimumDate():
+            return None
+        return self.birth_date.date().toPython()
+
+    def _age_gate_ok(self) -> bool:
+        """Every way of CREATING an account runs through here first
+        (CREATE ACCOUNT, Google, GitHub). Plain password sign-in to an
+        existing account does not need it."""
+        blocked_message = f"you must be {MIN_ACCOUNT_AGE} or older to create an account"
+        if self._db is not None and self._db.get_setting(AGE_BLOCK_SETTING) == "1":
+            self._set_feedback(blocked_message)
+            return False
+        error = age_gate_error(self._entered_birth_date(), date.today())
+        if error:
+            if error == blocked_message and self._db is not None:
+                # remember it, so changing the date and retrying can't
+                # get round the check on this device
+                self._db.set_setting(AGE_BLOCK_SETTING, "1")
+            self._set_feedback(error)
+            return False
+        return True
+
     def _on_sign_up(self) -> None:
+        if not self._age_gate_ok():
+            return
         if self._auth_busy():
             return
         email = clean_email(self.email.text())
@@ -319,7 +372,13 @@ class AccountTab(QWidget):
         if self._auth_busy():
             return
         email = clean_email(self.email.text())
-        err = validate_email(email)
+        # A password typed in the box becomes the NEW password, but only
+        # once the emailed link is clicked (so only the mailbox owner can
+        # set it). Left blank, the link just signs you in.
+        new_password = self.password.text()
+        err = validate_email(email) or (
+            validate_password(new_password) if new_password else ""
+        )
         if err:
             self._auth_idle()
             self._set_feedback(err)
@@ -334,12 +393,17 @@ class AccountTab(QWidget):
         self._pool.start(
             _AuthTask(
                 "recover",
-                lambda: self._session.recover(email, challenge=flow.challenge),
+                lambda: self._session.recover(
+                    email, challenge=flow.challenge, new_password=new_password
+                ),
                 self._signals,
             )
         )
 
     def _on_provider(self, provider: str) -> None:
+        # Google/GitHub create the account on first use, so they are gated
+        if not self._age_gate_ok():
+            return
         if self._auth_busy():
             return
         try:
@@ -350,6 +414,34 @@ class AccountTab(QWidget):
             return
         self._set_feedback(f"finish signing in with {provider.upper()} in your browser")
         self._signals.open_url.emit(url)
+
+    def _confirm_delete(self) -> bool:
+        """Deleting is permanent, so the user must type DELETE — a plain
+        OK button is too easy to hit by accident."""
+        from PySide6.QtWidgets import QInputDialog
+
+        typed, ok = QInputDialog.getText(
+            self,
+            "Delete account",
+            "This permanently deletes your Pulse-HWM account and every site\n"
+            "and setting synced to it, on all devices. It cannot be undone.\n"
+            "Data stored only on this PC is kept.\n"
+            "You must have signed in within the last 48 hours.\n\n"
+            "Type DELETE to confirm:",
+        )
+        return ok and typed.strip() == "DELETE"
+
+    def _on_delete_account(self) -> None:
+        if not self._confirm_delete():
+            self._set_feedback("account NOT deleted")
+            return
+        if self._auth_busy():
+            return
+        self.btn_delete_account.setEnabled(False)
+        self._set_feedback("deleting account …")
+        self._pool.start(
+            _AuthTask("delete-account", self._session.delete_account, self._signals)
+        )
 
     def _on_sign_out(self) -> None:
         self._session.sign_out()
@@ -378,10 +470,23 @@ class AccountTab(QWidget):
                 self.signed_in_changed.emit(True)
             else:
                 self._set_feedback(result.error)
+        elif tag == "delete-account":
+            self.btn_delete_account.setEnabled(True)
+            if result.ok:
+                self.refresh_from_session()
+                self.signed_out.emit()  # same teardown as SIGN OUT
+                self._set_feedback("account and all synced data deleted")
+            else:
+                self._set_feedback(result.error)
         elif tag == "recover":
             if result.ok:
                 self._set_feedback(
                     "reset link sent — CHECK YOUR INBOX (valid a short while)"
+                    + (
+                        "; it also sets your new password"
+                        if self.password.text()
+                        else ""
+                    )
                 )
             else:
                 self._set_feedback(result.error)
@@ -433,6 +538,7 @@ class AccountTab(QWidget):
         for w in (
             self.email,
             self.password,
+            self.birth_date,
             self.btn_sign_in,
             self.btn_sign_up,
             self.btn_forgot,

@@ -26,22 +26,34 @@ Python implementation of the OVER-THE-WIRE protocol. Direct-mode is a data
 serialization format (constants + LED triplets) — attribution is given in
 the spirit of the research community.
 
-### Vendor SDKs (optional, detected at runtime)
+### OpenRGB fork (RGB backend)
 
-The vendor drivers in `pulse_hwm/rgb/drivers/` call third-party SDKs when
-the corresponding vendor's software is installed:
+All RGB devices (including the AULA keyboard) are served by a **headless
+fork of [OpenRGB](https://gitlab.com/CalcProgrammer1/OpenRGB)**
+(GPL-2.0-or-later, by Adam Honse and the OpenRGB contributors), spawned as
+a separate process and driven over its documented SDK protocol on loopback.
 
-| SDK | Source | Note |
-|---|---|---|
-| LogitechLED.dll (Logitech Lighting SDK) | ships with Logitech G HUB / LGS from Logitech | Not redistributed; probed on disk, loaded via ctypes |
-| Razer Chroma SDK (REST) | localhost REST server from Razer Synapse | Not redistributed; plain HTTP calls |
-| iCUESDK (cuesdk, MIT) | pip package `cuesdk` (CorsairOfficial/cue-sdk-python) | Optional dep, not vendored |
-| MysticLight_SDK.dll (MSI Mystic Light SDK) | ships with MSI Center | Not redistributed; probed on disk, loaded via ctypes |
-| AURA_SDK.dll (ASUS Aura SDK) | ships with Armoury Crate | Not redistributed; detection stub only |
+- GPL "corresponding source" for the shipped binary:
+  https://github.com/AymanKhaled20/OpenRGB — branch
+  `fix/v5-index-after-rescan`, commit
+  [`0aada2a`](https://github.com/AymanKhaled20/OpenRGB/commit/0aada2a07fdeba14d8b21b84b46279e71c3f216b)
+  (also recorded in `pulse_hwm/assets/openrgb/SOURCE.txt`).
+- Our patches over upstream: a loopback-only server bind (`net_port.cpp`)
+  and a fix for controller indexes sent to protocol<6 clients after a
+  rescan (`NetworkServer`).
+- Build provenance: built automatically in CI by this fork's
+  `windows-headless-build` action; the binaries under
+  `pulse_hwm/assets/openrgb/` are produced from that commit.
+- License: **GPL-2.0-or-later**. Full text:
+  `pulse_hwm/assets/openrgb/OpenRGB-LICENSE.txt`.
+- Process separation: Pulse-HWM communicates with the unmodified fork
+  binary over TCP; no OpenRGB source is linked into Pulse itself.
+- Device protocol research (MSI Mystic Light HID, Razer, Logitech,
+  Sinowealth/AULA) belongs to the OpenRGB community; credit to
+  CalcProgrammer1 and contributors for all reverse-engineered transports
+  the fork's controllers implement.
 
-Vendor SDKs are **detected, not bundled**: their EULAs forbid redistribution,
-and Pulse never installs vendor software. Drivers appear in the UI only when
-the vendor's own app already provides the service.
+---
 
 ## LibreHardwareMonitorLib
 
