@@ -143,8 +143,8 @@ keyboard detection is included; it does NOT rescan at startup (see the
 2026-09-29 note), only on RESCAN or when a saved device is missing
 (see the 2026-10-01 note).
 Settings:
-`rgb_openrgb_enabled` (default on), `rgb_openrgb_port` (6742),
-`rgb_openrgb_path` (override). Backend binaries bundled in
+`rgb_openrgb_enabled` (default on), `rgb_openrgb_port` (6742).
+Backend binaries bundled in
 `pulse_hwm/assets/openrgb/` (+ OpenRGB-LICENSE.txt, SOURCE.txt); CI smoke
 test = headless server listens on 127.0.0.1:6742 before artifact upload.
 

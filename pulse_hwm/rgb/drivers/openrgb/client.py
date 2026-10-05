@@ -39,6 +39,7 @@ class OrgbClient:
         timeout: float = P.DEFAULT_TIMEOUT_S,
         client_name: str = "Pulse-HWM",
         settle_s: float = 15.0,
+        empty_grace_s: float = 10.0,
     ) -> None:
         self._host = host
         self._port = port
@@ -50,6 +51,10 @@ class OrgbClient:
         # minimum time the controller count must look stable before we trust
         # it (detection finishes AFTER the server starts answering)
         self._settle_s = settle_s
+        # extra wait before a count of ZERO is believed: a PC with no RGB
+        # hardware really has none, and must not block the rgb thread for
+        # the full 90 s deadline on every launch
+        self._empty_grace_s = empty_grace_s
         # notification ids seen while waiting for other replies, handed out
         # by poll_notifications() so none are lost
         self._pending_notifications: set[int] = set()
@@ -127,9 +132,12 @@ class OrgbClient:
         # The server starts answering before hardware detection finishes.
         # A count that merely changes over time means detection is still
         # running — devices added mid-enumeration get lost (seen in the
-        # wild: only 2 of 6 controllers). Wait for a count that is both
-        # nonzero and unchanged across three consecutive polls (with a
-        # minimum lock-in window), capped by a global deadline.
+        # wild: only 2 of 6 controllers). Wait for a count that is
+        # unchanged across three consecutive polls (with a minimum lock-in
+        # window), capped by a global deadline. Zero devices gets a longer
+        # window (detection often reports 0 before the first device shows
+        # up), but is accepted eventually: devices that appear later still
+        # arrive through DEVICE_LIST_UPDATED (driver.poll_changes).
         settle = self._settle_s if settle_s is None else settle_s
         deadline = time.monotonic() + 90.0
         ids: list[int] = []
@@ -137,14 +145,14 @@ class OrgbClient:
         stable_polls = 0
         while True:
             ids = self._request_count()
-            chosen = ids if ids else None
-            if chosen == prev:
+            if ids == prev:
                 stable_polls += 1
             else:
                 stable_polls = 0
-            prev = chosen
+            prev = ids
             elapsed = 90.0 - (deadline - time.monotonic())
-            if elapsed >= settle and chosen is not None and stable_polls >= 3:
+            needed = settle if ids else settle + self._empty_grace_s
+            if elapsed >= needed and stable_polls >= 3:
                 break
             if time.monotonic() > deadline:
                 break

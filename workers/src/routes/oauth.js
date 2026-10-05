@@ -101,10 +101,14 @@ async function oauthCallback(env, url, provider) {
     // this email into the signup form but never proved they own it. The
     // provider just proved the real owner is here, so the stranger's
     // password must not survive into the owner's account.
+    // This also completes the account, so record the 16+ confirmation
+    // when this sign-in carried one (COALESCE keeps an earlier record).
     await env.DB.prepare(
-      `UPDATE users SET password_hash = NULL, email_verified = 1 WHERE id = ?`
+      `UPDATE users SET password_hash = NULL, email_verified = 1,
+         age_confirmed_at = COALESCE(age_confirmed_at, ?)
+       WHERE id = ?`
     )
-      .bind(user.id)
+      .bind(Number(row.age_confirmed) ? nowIso() : null, user.id)
       .run();
   }
   if (!user) {

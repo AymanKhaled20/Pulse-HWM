@@ -139,6 +139,10 @@ class AccountTab(QWidget):
         form.addWidget(self.btn_sign_up, 3, 2)
         self.btn_forgot = QPushButton("FORGOT PASSWORD?")
         self.btn_forgot.setObjectName("muted")
+        self.btn_forgot.setToolTip(
+            "Emails you a sign-in link. Type a new password first to have\n"
+            "the link set it as your password too."
+        )
         form.addWidget(self.btn_forgot, 3, 3)
 
         divider = QLabel("───  OR CONTINUE WITH  ───")
@@ -368,7 +372,13 @@ class AccountTab(QWidget):
         if self._auth_busy():
             return
         email = clean_email(self.email.text())
-        err = validate_email(email)
+        # A password typed in the box becomes the NEW password, but only
+        # once the emailed link is clicked (so only the mailbox owner can
+        # set it). Left blank, the link just signs you in.
+        new_password = self.password.text()
+        err = validate_email(email) or (
+            validate_password(new_password) if new_password else ""
+        )
         if err:
             self._auth_idle()
             self._set_feedback(err)
@@ -383,7 +393,9 @@ class AccountTab(QWidget):
         self._pool.start(
             _AuthTask(
                 "recover",
-                lambda: self._session.recover(email, challenge=flow.challenge),
+                lambda: self._session.recover(
+                    email, challenge=flow.challenge, new_password=new_password
+                ),
                 self._signals,
             )
         )
@@ -413,7 +425,8 @@ class AccountTab(QWidget):
             "Delete account",
             "This permanently deletes your Pulse-HWM account and every site\n"
             "and setting synced to it, on all devices. It cannot be undone.\n"
-            "Data stored only on this PC is kept.\n\n"
+            "Data stored only on this PC is kept.\n"
+            "You must have signed in within the last 48 hours.\n\n"
             "Type DELETE to confirm:",
         )
         return ok and typed.strip() == "DELETE"
@@ -469,6 +482,11 @@ class AccountTab(QWidget):
             if result.ok:
                 self._set_feedback(
                     "reset link sent — CHECK YOUR INBOX (valid a short while)"
+                    + (
+                        "; it also sets your new password"
+                        if self.password.text()
+                        else ""
+                    )
                 )
             else:
                 self._set_feedback(result.error)

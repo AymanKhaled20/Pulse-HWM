@@ -68,7 +68,6 @@ class AppSettings:
     # untouched entirely.
     rgb_openrgb_enabled: bool = True
     rgb_openrgb_port: int = 6742  # SDK server port (loopback only)
-    rgb_openrgb_path: str = ""  # optional OpenRGB.exe override ("" = bundled)
 
 
 _INT_KEYS = {
@@ -111,7 +110,6 @@ _STR_KEYS = {
     "rgb_alert_color",
     "rgb_device_assignment",
     "rgb_user_effects",
-    "rgb_openrgb_path",
 }
 _ALL_KEYS = _INT_KEYS | _FLOAT_KEYS | _BOOL_KEYS | _STR_KEYS
 

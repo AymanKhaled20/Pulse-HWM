@@ -34,17 +34,19 @@ def _port_open(port: int, host: str = "127.0.0.1", timeout: float = 0.25) -> boo
 
 
 def _find_bundled() -> str:
-    """Locate the bundled OpenRGB.exe. Cores: a configured override, the
-    PyInstaller onedir app dir, or the dev repo's pulse_hwm/assets dir."""
+    """Locate the bundled OpenRGB.exe: the PyInstaller onedir app dir
+    (frozen build) or the dev repo's pulse_hwm/assets dir."""
+    roots: list[str] = []
     if hasattr(sys, "frozen"):
-        roots = [os.path.dirname(sys.executable)]
+        roots.append(os.path.dirname(sys.executable))
         if hasattr(sys, "_MEIPASS"):
             roots.append(sys._MEIPASS)  # noqa: SLF001 — PyInstaller data root
-    base = os.path.dirname(os.path.abspath(__file__))
-    repo = base
-    for _ in range(4):  # rgb/drivers/openrgb → rgb → drivers?? walk to repo
+    # this file is pulse_hwm/rgb/drivers/openrgb/server.py: four levels
+    # up from its folder is the repo root
+    repo = os.path.dirname(os.path.abspath(__file__))
+    for _ in range(4):
         repo = os.path.dirname(repo)
-    roots = (list(roots) if "roots" in dir() else []) + [repo]
+    roots.append(repo)
 
     for root in roots:
         for probe in (

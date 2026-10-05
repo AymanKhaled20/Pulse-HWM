@@ -27,7 +27,6 @@ Mapping decisions:
 from __future__ import annotations
 
 import logging
-import socket
 
 from pulse_hwm.rgb.drivers.base import ProbeResult, RgbDriver
 from pulse_hwm.rgb.drivers.openrgb import protocol as P
@@ -35,6 +34,8 @@ from pulse_hwm.rgb.drivers.openrgb.client import OrgbClient
 from pulse_hwm.rgb.drivers.openrgb.server import (
     OrgbServer,
     OrgbServerNotFound,
+    _find_bundled,
+    _port_open,
 )
 from pulse_hwm.rgb.model import LedLayout, RgbColor, RgbDevice
 
@@ -300,20 +301,6 @@ class OpenRgbDriver(RgbDriver):
             n = zone.leds_count or 1
             positions.extend((i / n, 0.0) for i in range(n))
         return LedLayout(led_count=len(positions) or 1, positions=tuple(positions))
-
-
-def _port_open(port: int) -> bool:
-    try:
-        with socket.create_connection(("127.0.0.1", port), timeout=0.2):
-            return True
-    except OSError:
-        return False
-
-
-def _find_bundled() -> str:
-    from pulse_hwm.rgb.drivers.openrgb.server import _find_bundled
-
-    return _find_bundled()
 
 
 def _is_resizable_argb_zone(name: str) -> bool:

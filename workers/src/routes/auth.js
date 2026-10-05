@@ -15,6 +15,11 @@ import { touchAndCheck } from "../lib/activity.js";
 export const AGE_REQUIRED_MSG =
   "you must be 16 or older to create an account (update Pulse-HWM if you don't see a date of birth field)";
 
+// account deletion needs a sign-in no older than this (handleDeleteAccount)
+const RECENT_SIGN_IN_S = 48 * 3600;
+export const REAUTH_REQUIRED_MSG =
+  "for your safety you must have signed in within the last 48 hours — sign out, sign in again, then delete";
+
 // redirect_to MUST be the app deep link: accepting arbitrary URLs would
 // turn the emailed one-time links into an open redirect / phishing vector
 function safeRedirectTo(v) {
@@ -87,7 +92,16 @@ async function authSignup(request, env) {
     user = { id, email };
   }
   // unconfirmed signup retried: re-use the same user row; this attempt's
-  // password travels on its own emailed code like the first one did
+  // password travels on its own emailed code like the first one did.
+  // The row may predate the age gate, so record THIS attempt's 16+
+  // confirmation on it too (the INSERT above only covers new rows).
+  if (existing) {
+    await env.DB.prepare(
+      `UPDATE users SET age_confirmed_at = ? WHERE id = ? AND age_confirmed_at IS NULL`
+    )
+      .bind(nowIso(), existing.id)
+      .run();
+  }
 
   if (!requireEmail) {
     // dev/self-host convenience mode still must not mint tokens for an
@@ -133,7 +147,13 @@ async function authToken(request, env, grantType) {
       return fail(400, "email not confirmed yet — check your inbox");
     }
     if (!user.password_hash) {
-      return fail(400, "this account uses Google/GitHub sign-in");
+      // no password on file (Google/GitHub account, or one confirmed
+      // through a link that carried none). FORGOT PASSWORD can set one.
+      const how =
+        user.provider === "google" || user.provider === "github"
+          ? `this account signs in with ${user.provider === "google" ? "Google" : "GitHub"}`
+          : "this account has no password yet";
+      return fail(400, `${how} — use FORGOT PASSWORD to set one`);
     }
     const [salt, stored] = String(user.password_hash).split("$");
     const attempt = await hashPassword(password, salt, env.HASH_PEPPER || env.JWT_SECRET);
@@ -162,17 +182,24 @@ async function authToken(request, env, grantType) {
       .bind(row.user_id)
       .first();
     if (!user) return fail(400, "user no longer exists");
+    // Only signup and reset codes may carry a password, and only the
+    // mailbox owner can redeem them (they arrive by email).
+    const carriedHash =
+      row.kind === "signup-verify" || row.kind === "recover" ? row.password_hash || null : null;
     if (!Number(user.email_verified)) {
-      // first proof of mailbox ownership. A signup code carries the
-      // password its owner chose; any other code (reset link, Google/
-      // GitHub) clears whatever password an unconfirmed row held, since
-      // nobody proved they owned the email when it was typed in.
-      const newHash = row.kind === "signup-verify" ? row.password_hash || null : null;
+      // first proof of mailbox ownership: the account gets the password
+      // that rode on this code, or none. Whatever an unconfirmed row held
+      // is dropped, since nobody proved they owned the email back then.
       await env.DB.prepare(
         `UPDATE users SET email_verified = 1, password_hash = ?
          WHERE id = ? AND email_verified = 0`
       )
-        .bind(newHash, user.id)
+        .bind(carriedHash, user.id)
+        .run();
+    } else if (row.kind === "recover" && carriedHash) {
+      // a confirmed account resetting its password (FORGOT PASSWORD)
+      await env.DB.prepare(`UPDATE users SET password_hash = ? WHERE id = ?`)
+        .bind(carriedHash, user.id)
         .run();
     }
     const tokens = await mintTokens(env, user);
@@ -187,11 +214,24 @@ async function authRecover(request, env) {
   const body = await request.json().catch(() => ({}));
   const email = String(body.email || "").toLowerCase();
   const challenge = String(body.code_challenge || "");
+  // optional NEW password: like signup, it rides on the emailed code and
+  // only lands on the account when the mailbox owner clicks the link
+  const password = String(body.password || "");
+  if (password && password.length < 8) {
+    return fail(400, "password must be at least 8 characters");
+  }
+  if (password.length > 200) return fail(400, "password is too long");
   const user = await env.DB.prepare(`SELECT id FROM users WHERE email = ?`)
     .bind(email)
     .first();
   if (user && challenge) {
-    const code = await makeIntent(env, user.id, "recover", challenge);
+    let storedHash = null;
+    if (password) {
+      const salt = randHex();
+      const hash = await hashPassword(password, salt, env.HASH_PEPPER || env.JWT_SECRET);
+      storedHash = `${salt}$${hash}`;
+    }
+    const code = await makeIntent(env, user.id, "recover", challenge, storedHash);
     const link = new URL(request.url);
     link.pathname = "/auth/confirm";
     // honour the client's redirect contract (query param), allowlisted
@@ -225,6 +265,15 @@ async function handleLogout(env, request) {
 async function handleDeleteAccount(env, request) {
   const p = await bearerPayload(env, request);
   if (!p || !p.sub) return fail(401, "invalid credentials");
+  // Deleting is permanent, so a merely VALID token is not enough (it may
+  // have leaked from a log or a shared PC): the user must have actually
+  // signed in recently. auth_time survives token refreshes (lib/tokens.js),
+  // and tokens minted before it existed have none, so they are refused.
+  const authTime = Number(p.auth_time || 0);
+  const nowS = Math.floor(Date.now() / 1000);
+  if (!authTime || nowS - authTime > RECENT_SIGN_IN_S) {
+    return fail(403, REAUTH_REQUIRED_MSG);
+  }
   const uid = String(p.sub);
   await env.DB.batch(
     [

@@ -51,6 +51,7 @@ class SyncController(QObject):
         account_tab = window.account_tab
         if account_tab is not None:
             account_tab.sync_requested.connect(sync_engine.sync_now)
+            account_tab.signed_out.connect(self.on_signed_out)
 
     # ── sign-in paths ────────────────────────────────────────────────────
     @Slot(str)
@@ -92,6 +93,13 @@ class SyncController(QObject):
         # an immediate update check — the daily-use contract for members
         self._sync_engine.sync_now()
         self._on_signed_in()
+
+    @Slot()
+    def on_signed_out(self) -> None:
+        """SIGN OUT / DELETE ACCOUNT ended the session on purpose. Without
+        this, the next sync tick sees signed-in → signed-out and replaces
+        the tab's message with a false "session expired"."""
+        self._was_signed_in = False
 
     # ── sync results ─────────────────────────────────────────────────────
     @Slot(str, bool, str)

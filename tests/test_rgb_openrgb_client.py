@@ -340,3 +340,32 @@ def test_notice_skipped_during_a_request_is_not_lost() -> None:
     finally:
         client.close()
         server.stop()
+
+
+class NoDevicesServer(DetectionRacingServer):
+    """A PC with no RGB hardware: the count is 0 for good."""
+
+    def _serve_one(self, conn: socket.socket, head: bytes) -> None:
+        _, dev, pkt_id, size = struct.unpack("<4sIII", head)
+        self._recv_exact(conn, size) if size else None
+        if pkt_id == P.PKT_REQUEST_PROTOCOL_VERSION:
+            conn.sendall(_frame(dev, 40, struct.pack("<I", 6)))
+        elif pkt_id == P.PKT_REQUEST_CONTROLLER_COUNT:
+            conn.sendall(_frame(dev, 0, struct.pack("<I", 0)))
+
+
+def test_client_accepts_zero_devices_without_waiting_for_the_deadline() -> None:
+    server = NoDevicesServer()
+    server.start()
+    try:
+        client = OrgbClient(
+            port=server.port, timeout=2.0, settle_s=0.0, empty_grace_s=0.0
+        )
+        started = time.monotonic()
+        client.connect()
+        # three stable polls (~3 s), not the 90 s detection deadline
+        assert time.monotonic() - started < 10.0
+        assert client.controllers == []
+    finally:
+        client.close()
+        server.stop()
