@@ -59,6 +59,9 @@ both the GitHub release body and the in-app update banner — write for users.
 - Accounts left without a password can sign in again (use FORGOT
   PASSWORD), and the error now says so instead of pointing to Google/GitHub.
 - More reliable GPU readings and fewer dashboard glitches.
+- Switching to and from the DASHBOARD tab is instant again; before, it
+  could lag by a third of a second, and the window stuttered every second
+  while the dashboard was open.
 
 ## [1.4.0] - 2026-09-22
 
