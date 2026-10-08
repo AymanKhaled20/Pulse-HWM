@@ -31,7 +31,8 @@ both the GitHub release body and the in-app update banner — write for users.
   have signed in within the last 48 hours. Data stored only on this PC is
   kept.
 - **Age check:** you must be 16 or older to create an account. You enter
-  your date of birth in the app; it is never sent or stored.
+  your date of birth in the app; it is never sent or stored. Signing in to
+  an account you already have always works, including with Google/GitHub.
 - **FORGOT PASSWORD can set a new password.** Type the new password before
   clicking it, and it is applied when you click the emailed link.
 

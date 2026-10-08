@@ -52,8 +52,13 @@ def test_signup_and_oauth_send_the_age_confirmation_only():
     assert seen["body"]["age_confirmed"] is True
     assert not any("birth" in key for key in seen["body"])
 
-    url = client.oauth_authorize_url("google", "pulsehwm://auth-callback", "chal")
+    url = client.oauth_authorize_url(
+        "google", "pulsehwm://auth-callback", "chal", age_confirmed=True
+    )
     assert "age_confirmed=1" in url
+    # sign-in only (blocked PC): no confirmation, so no account creation
+    url = client.oauth_authorize_url("google", "pulsehwm://auth-callback", "chal")
+    assert "age_confirmed" not in url
 
 
 # —— account tab gate ————————————————————————————————————————————————
@@ -76,9 +81,11 @@ class _RecordingOauth:
 
     def __init__(self) -> None:
         self.started: list[str] = []
+        self.age_confirmed: list[bool] = []  # per Google/GitHub start
 
-    def start(self, provider: str) -> str:
+    def start(self, provider: str, age_confirmed: bool = False) -> str:
         self.started.append(provider)
+        self.age_confirmed.append(age_confirmed)
         raise RuntimeError("stop here")  # keeps the test offline
 
     def start_email_flow(self, kind: str):
@@ -128,7 +135,26 @@ class TestAccountTabGate:
 
         # changing the answer afterwards doesn't get round it
         _set_birth(widget, _years_ago(30))
+        widget._on_sign_up()
+        assert oauth.started == []
+        assert "16 or older" in widget.feedback.text()
+
+    def test_blocked_pc_can_still_sign_in_with_google_but_not_create(self, tab):
+        # a shared PC: someone's under-16 answer must not lock an adult out
+        # of their EXISTING account. Google/GitHub still open, but without
+        # the 16+ confirmation, so the worker refuses to create an account.
+        widget, oauth, db = tab
+        db.set_setting(AGE_BLOCK_SETTING, "1")
+        _set_birth(widget, _years_ago(30))
         widget._on_provider("google")
+        assert oauth.started == ["google"]
+        assert oauth.age_confirmed == [False]
+
+    def test_blocked_pc_still_refuses_a_typed_under_sixteen_date(self, tab):
+        widget, oauth, db = tab
+        db.set_setting(AGE_BLOCK_SETTING, "1")
+        _set_birth(widget, _years_ago(12))
+        widget._on_provider("github")
         assert oauth.started == []
         assert "16 or older" in widget.feedback.text()
 
@@ -139,6 +165,7 @@ class TestAccountTabGate:
         widget._auth_idle()
         widget._on_provider("github")
         assert oauth.started == ["signup", "github"]
+        assert oauth.age_confirmed == [True]  # may create an account
 
     def test_password_sign_in_is_not_gated(self, tab, monkeypatch):
         # existing accounts sign in without a birth date

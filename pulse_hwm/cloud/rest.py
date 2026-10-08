@@ -192,19 +192,26 @@ class CloudClient:
         )
 
     def oauth_authorize_url(
-        self, provider: str, redirect_to: str, code_challenge: str
+        self,
+        provider: str,
+        redirect_to: str,
+        code_challenge: str,
+        age_confirmed: bool = False,
     ) -> str:
-        """Return the URL to open in the system browser (no request needed)."""
-        params = httpx.QueryParams(
-            {
-                "provider": provider,
-                "redirect_to": redirect_to,
-                "code_challenge": code_challenge,
-                "code_challenge_method": "s256",
-                # Google/GitHub can CREATE an account; the age gate ran first
-                "age_confirmed": "1",
-            }
-        )
+        """Return the URL to open in the system browser (no request needed).
+
+        age_confirmed=True only when the app's 16+ gate passed. Without it
+        the worker still signs in an EXISTING account but refuses to create
+        a new one (workers/src/routes/oauth.js)."""
+        query = {
+            "provider": provider,
+            "redirect_to": redirect_to,
+            "code_challenge": code_challenge,
+            "code_challenge_method": "s256",
+        }
+        if age_confirmed:
+            query["age_confirmed"] = "1"
+        params = httpx.QueryParams(query)
         return f"{self._base}/auth/v1/authorize?{params}"
 
     def recover(
