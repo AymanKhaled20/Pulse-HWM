@@ -3,4 +3,4 @@
 ; build if tag != __version__, so the two places can never drift.
 ; Local ISCC builds use the committed copy.
 
-#define AppVersion "1.2.0"
+#define AppVersion "1.5.0"

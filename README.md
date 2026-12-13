@@ -1,62 +1,74 @@
-﻿# Pulse-HWM
+# Pulse-HWM
 
-A glorified hardware monitor. a small native Windows desktop app with high
-hopes. Watches your machine (CPU, RAM, disk, network, GPU, temps, battery, top
-processes), tracks the health of websites you care about (status, latency,
-uptime, SSL expiry), and makes a noise when anything goes wrong.
+A glorified hardware monitor: a small native Windows desktop app with high
+hopes. It watches your machine (CPU, RAM, disks, network, GPU, temps,
+battery, top processes), tracks the health of websites you care about
+(status, latency, uptime, SSL expiry), drives your RGB lighting without any
+vendor apps, and makes a noise when anything goes wrong.
 
-Yellow and black pixel-art look by default, changeable live in the THEMES tab
-(15 color palettes, 15 font sets, adjustable font size. all persisted).
+![Pulse-HWM dashboard](docs/images/dashboard.png)
+
+Yellow and black pixel-art look by default (shown above in one of the
+other palettes), changeable live in the THEMES tab (15 color palettes, 15
+font sets, adjustable font size, all persisted).
 
 ## Features
 
-- **Hardware** (1s polling): CPU/RAM/disks/network/GPU/temps/battery, top
-  processes (Task-Manager style: every instance of an app nests under it,
-  with combined RAM/CPU; click a header to sort by CPU/MEM/RAM)
+- **Hardware** (1 s polling): CPU/RAM/disks/network/GPU/temps/battery, plus
+  top processes Task-Manager style (every instance of an app nests under
+  it with combined RAM/CPU; click a header to sort).
+- **RGB lighting, no vendor bloat**: one app for the motherboard, RAM,
+  mouse, keyboard and headset through a bundled headless
+  [OpenRGB](https://openrgb.org). Per-device effects (static, breathe,
+  rainbow, spectrum, wave, or your own JSON effects), a REACTIVE mode that
+  maps CPU/GPU temperature to color and flashes on alerts, and an OVERRIDE
+  mode that holds one look everywhere. Verified on MSI Mystic Light,
+  Corsair Vengeance RGB, Razer Kraken V3 X, Logitech G203 and AULA F75.
+  See [docs/RGB.md](docs/RGB.md).
 - **Websites** (configurable checks): up/down + status, latency history,
-  uptime %, SSL expiry warnings, keyword rules
-- **Alerts**: tray + desktop toasts, 8-bit sound, Discord/Slack webhooks
-- **History**: charts + event log, SQLite-backed retention
-- **Accounts** (optional): sign in with email/password, Google, or GitHub;
-  cloud-syncs your sites + portable settings (server-fenced per-user
-  last-write-wins). The app is 100% functional offline; accounts only add sync
-  and updates. Refresh tokens live in Windows Credential Manager, never files.
+  uptime %, SSL expiry warnings, keyword rules.
+- **Alerts**: tray + desktop toasts, 8-bit sound, Discord/Slack webhooks.
+- **History**: charts + event log, SQLite-backed retention.
+- **Accounts** (optional): email/password, Google or GitHub sign-in that
+  syncs your sites and portable settings. The app is 100% functional
+  offline; refresh tokens live in Windows Credential Manager, never files.
   See [docs/ACCOUNTS.md](docs/ACCOUNTS.md).
-- **Secure updates** (member benefit): signed-in accounts are notified when a
-  new version goes live and update in-app with one click — downloads come
-  from the GitHub release assets by default, or private R2 storage when it
-  is provisioned. Every installer is checked against the Ed25519
-  release-signature and the SHA-256 digest listed in the signed manifest
-  before anything runs (Authenticode is additionally verified once release
-  signing is enabled and `AUTHENTICODE_REQUIRED` flips), with anti-downgrade
-  built in.
-  See [docs/UPDATES.md](docs/UPDATES.md).
+- **Secure in-app updates**: every installer is checked against an Ed25519
+  signed manifest and its SHA-256 digest before it runs, with
+  anti-downgrade built in. See [docs/UPDATES.md](docs/UPDATES.md).
 
-## Install (v1.2.0 — production)
+## Light on your PC
 
-Grab the latest release from the repo's
-[**Releases** page](https://github.com/AymanKhaled20/Pulse-HWM/releases/latest)
-— the release ships **one download**:
+Measured on the author's desktop (Core i7-12700F, 6 RGB devices, an RGB
+effect running at 30 FPS):
 
-| File | What it is |
+| | |
 |---|---|
-| `PulseHWM-Setup-<version>.exe` | **The Windows installer** — one-click, Start-menu icon, optional desktop icon and "start at login" |
+| Window on screen | ~1.6 s after launch |
+| Idle CPU | ~0.5 % average (whole machine) |
+| Memory | ~270 MB (+30 MB for the OpenRGB helper) |
+| Install size | 171 MB |
 
-Steps:
-1. Download **`PulseHWM-Setup-<version>.exe`** from the release assets.
-2. Windows SmartScreen may say "unknown publisher" — click **More info → Run
-   anyway** (until code signing is provisioned; every release carries a
-   verifiable `SHA256SUMS` + build provenance).
-3. Follow the wizard (per-user install, no admin rights needed).
-4. Launch **PulseHWM** — the icon docks to your system tray; closing the
-   window minimizes there instead of quitting. Quit from the tray icon menu.
-   Temperature sensing (temps tab/GPU) works best when you ALLOW the
-   Administrator prompt on the startup prompt.
-5. Once installed, updates arrive in-app: sign in on the ACCOUNT tab and
-   click INSTALL NOW when notified — no manual downloads.
+Heavy work (process scans, RGB device I/O, website checks, sensor reads)
+runs on background threads, and the full process scan pauses whenever the
+PROCESSES tab is hidden.
 
-Requirements: Windows 10 / 11 (64-bit). No Python or other prerequisites -
-everything is bundled.
+## Install
+
+Grab **`PulseHWM-Setup-<version>.exe`** from the
+[latest release](https://github.com/AymanKhaled20/Pulse-HWM/releases/latest).
+
+1. Windows SmartScreen may say "unknown publisher". Click **More info → Run
+   anyway** (the release isn't code-signed yet; every release ships a
+   verifiable `SHA256SUMS` and build provenance).
+2. Follow the wizard (per-user install, no admin rights needed).
+3. Launch **PulseHWM**. It docks to the system tray; closing the window
+   minimizes it there. Quit from the tray menu.
+4. For CPU/motherboard temperatures, use **Settings → RESTART AS ADMIN**
+   (Windows only exposes those sensors to elevated apps).
+
+Requirements: Windows 10 / 11 (64-bit). Everything is bundled; no Python
+needed.
 
 ## Getting started (from source)
 
@@ -70,31 +82,42 @@ python -m pulse_hwm
 ```
 
 Run tests with `pytest`. Build the exe with
-`.venv\Scripts\pyinstaller.exe pulse_hwm.spec --noconfirm` — though releases
-are built automatically in CI when you push a `vX.Y.Z` tag (installer only).
+`.venv\Scripts\pyinstaller.exe pulse_hwm.spec --noconfirm`. Releases are
+built by CI when a `vX.Y.Z` tag is pushed (installer only).
 
 ## Configuration
 
-Secrets live only in `.env` (gitignored, never committed): `DISCORD_WEBHOOK_URL`,
-`SLACK_WEBHOOK_URL`, `ALERT_SOUND_ENABLED`. Everything else (intervals,
-retention, sites, theme) is configured in the app's Settings/THEMES tabs and
-persisted in the local SQLite database.
+Secrets live only in `.env` (gitignored, never committed):
+`DISCORD_WEBHOOK_URL`, `SLACK_WEBHOOK_URL`, `ALERT_SOUND_ENABLED`.
+Everything else (intervals, retention, sites, theme, RGB) is configured in
+the app and persisted in the local SQLite database.
 
 Two secret scanners (`scripts/scan_secrets.py` and
 [gitleaks](https://github.com/gitleaks/gitleaks)) run before every commit and
-block on detected secrets. Never hardcode keys in code.
+block on detected secrets.
 
 ## Stack
 
 Python 3.13 · PySide6 (Qt6) · pyqtgraph · psutil · httpx · SQLite ·
-LibreHardwareMonitorLib (vendored binaries, MPL-2.0 - see
-[THIRD_PARTY.md](THIRD_PARTY.md)) · PyInstaller + Inno Setup.
+LibreHardwareMonitorLib (MPL-2.0) · OpenRGB (GPL-2.0, run as a separate
+process) · PyInstaller + Inno Setup. Licences in
+[THIRD_PARTY.md](THIRD_PARTY.md).
 
 ## Project structure
 
 ```
-pulse_hwm/     # app package (app, config, db, collectors/, alerts/, ui/, assets)
-scripts/       # secret scanners, LHM bridge, icon builder
+pulse_hwm/     # app package
+  collectors/  # hardware, processes, websites (each on its own thread)
+  rgb/         # effects, mode planner, engine, OpenRGB SDK client
+  cloud/       # accounts, sync, signed updates
+  controllers/ # UI-thread glue between services and widgets
+  ui/          # tabs, pixel widgets, themes
+workers/       # Cloudflare Worker backend (accounts, sync, update metadata)
+scripts/       # release signing, secret scanners
 tests/         # pytest suite
 installer/     # Inno Setup script
 ```
+
+## License
+
+MIT. See [LICENSE](LICENSE).
