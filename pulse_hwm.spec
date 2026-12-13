@@ -62,10 +62,63 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=["tkinter", "pyqtgraph.opengl", "pyqtgraph.examples"],
+    # nothing in Pulse (or pyqtgraph's import path) uses these; PyInstaller
+    # only drags them in through optional imports of other packages
+    excludes=[
+        "tkinter",
+        "pyqtgraph.opengl",
+        "pyqtgraph.examples",
+        "PIL",
+        "yaml",
+        "click",
+        "tomli",
+        "setuptools",
+        "pythonwin",
+        "win32ui",
+        "PySide6.QtQml",
+        "PySide6.QtQuick",
+        "PySide6.QtPdf",
+    ],
     noarchive=False,
     optimize=1,
 )
+
+# Size trim (~60 MB). Each pattern is a Qt piece the app never loads:
+#   * opengl32sw.dll: software OpenGL fallback; Pulse draws with QPainter
+#   * Qml/Quick/Pdf/VirtualKeyboard: pulled in only by the virtual-keyboard
+#     and PDF image plugins, which a desktop monitor has no use for
+#   * translations: Qt's own UI strings; Pulse's UI is English only
+#   * dxcompiler/dxil: Direct3D shader compiler next to OpenRGB.exe; the
+#     headless --server never renders (verified: detection identical)
+_UNUSED = (
+    "opengl32sw.dll",
+    "qt6qml",
+    "qt6quick",
+    "qt6pdf",
+    "qt6virtualkeyboard",
+    "qtvirtualkeyboardplugin",
+    "qpdf.dll",
+    "pyside6\\translations",
+    "dxcompiler.dll",
+    "dxil.dll",
+)
+
+
+def _keep(entry) -> bool:
+    dest, src = entry[0].lower(), str(entry[1]).lower()
+    if any(pattern in dest for pattern in _UNUSED):
+        return False
+    # PyInstaller scans OpenRGB.exe's imports and copies its Qt/libusb DLLs
+    # a SECOND time into the bundle root. OpenRGB only loads the copies
+    # beside itself, and a stray Qt6Core.dll at the root risks shadowing
+    # PySide6's own Qt build, so the root duplicates are dropped.
+    if "assets\\openrgb" in src and not dest.startswith("pulse_hwm"):
+        return False
+    return True
+
+
+a.binaries = [entry for entry in a.binaries if _keep(entry)]
+a.datas = [entry for entry in a.datas if _keep(entry)]
 pyz = PYZ(a.pure)
 
 binaries = a.binaries + extra_binaries
