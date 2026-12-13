@@ -163,7 +163,7 @@ docs/                       # ACCOUNTS.md (cloud), UPDATES.md (update runbook)
   security change — full test suite + reviewer eyes required.
 
 ## Working style
-- I'm a beginner learning as I go: favor clear, well-commented code over
+- favor clear, well-commented code over
   clever or compressed code. Give functions and variables meaningful names.
 - Briefly explain any non-obvious decision in a comment (why, not just what).
 - Keep changes small and focused; explain tricky logic in plain language.
