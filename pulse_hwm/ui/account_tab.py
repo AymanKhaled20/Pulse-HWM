@@ -316,12 +316,17 @@ class AccountTab(QWidget):
             return None
         return self.birth_date.date().toPython()
 
+    def _age_blocked(self) -> bool:
+        """True once an under-16 date was entered on this PC (remembered)."""
+        return self._db is not None and self._db.get_setting(AGE_BLOCK_SETTING) == "1"
+
     def _age_gate_ok(self) -> bool:
-        """Every way of CREATING an account runs through here first
-        (CREATE ACCOUNT, Google, GitHub). Plain password sign-in to an
-        existing account does not need it."""
+        """CREATE ACCOUNT always runs through here first, and so do Google/
+        GitHub unless this PC is already blocked (then they may only sign
+        in to an existing account, see _on_provider). Plain password
+        sign-in to an existing account does not need it."""
         blocked_message = f"you must be {MIN_ACCOUNT_AGE} or older to create an account"
-        if self._db is not None and self._db.get_setting(AGE_BLOCK_SETTING) == "1":
+        if self._age_blocked():
             self._set_feedback(blocked_message)
             return False
         error = age_gate_error(self._entered_birth_date(), date.today())
@@ -401,13 +406,29 @@ class AccountTab(QWidget):
         )
 
     def _on_provider(self, provider: str) -> None:
-        # Google/GitHub create the account on first use, so they are gated
-        if not self._age_gate_ok():
-            return
+        # Google/GitHub both SIGN IN to an existing account and CREATE one
+        # on first use, and the app can't tell which until the browser
+        # round-trip ends.
+        if self._age_blocked():
+            # This PC already got an under-16 answer. Typing one again is
+            # still refused on the spot. Otherwise allow SIGN-IN only: no
+            # 16+ confirmation is sent, so the worker signs in an existing
+            # account but refuses to create a new one. (A shared PC must
+            # not lock an adult out of their own account for good.)
+            birth = self._entered_birth_date()
+            error = age_gate_error(birth, date.today()) if birth is not None else ""
+            if error:
+                self._set_feedback(error)
+                return
+            age_confirmed = False
+        else:
+            if not self._age_gate_ok():
+                return
+            age_confirmed = True
         if self._auth_busy():
             return
         try:
-            url = self._oauth.start(provider)
+            url = self._oauth.start(provider, age_confirmed=age_confirmed)
         except RuntimeError as exc:
             self._auth_idle()
             self._set_feedback(str(exc))

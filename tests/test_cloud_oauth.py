@@ -41,7 +41,9 @@ class FakeStore:
 
 
 class FakeClient:
-    def oauth_authorize_url(self, provider, redirect_to, challenge):
+    def oauth_authorize_url(
+        self, provider, redirect_to, challenge, age_confirmed=False
+    ):
         return f"https://supa/auth/v1/authorize?provider={provider}&redirect_to={redirect_to}&code_challenge={challenge}"
 
 
