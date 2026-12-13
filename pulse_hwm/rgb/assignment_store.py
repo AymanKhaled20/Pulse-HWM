@@ -101,6 +101,20 @@ def rename_driver(blob: str, old_driver_id: str, new_driver_id: str) -> str:
     return _blob_text(entries) if renamed else blob
 
 
+def drop_unreachable(blob: str, driver_id: str, device_prefix: str) -> str:
+    """Keep only "<driver_id>/<device_prefix>..." entries.
+
+    Anything else is a leftover of a retired driver (e.g. "aula_f75/aula:0",
+    or the "openrgb/aula:0" the composite repair produced). No driver can
+    ever report those devices again, so left in place they look "missing"
+    and force a 5 s OpenRGB rescan on every launch.
+    """
+    entries = parse_blob(blob)
+    keep_prefix = f"{driver_id}/{device_prefix}"
+    kept = {key: value for key, value in entries.items() if key.startswith(keep_prefix)}
+    return _blob_text(kept) if len(kept) != len(entries) else blob
+
+
 def entry_of(blob: str, driver_id: str, device_id: str) -> dict | None:
     return parse_blob(blob).get(f"{driver_id}/{device_id}")
 

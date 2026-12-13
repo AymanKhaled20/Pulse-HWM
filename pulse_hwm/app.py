@@ -94,12 +94,14 @@ def run() -> int:
     )
     # the (heavier) full process scan pauses itself whenever the
     # Processes tab is hidden
-    processes_thread = threads.add(_named_thread(QThread, "processes-scan"))
+    processes_thread = _named_thread(QThread, "processes-scan")
     processes_collector = ProcessesThreadBridge.attach(
         processes_thread,
         interval_s=settings.process_interval_s,
         max_rows=settings.process_max_rows,
     )
+    # a full scan can run for seconds: cancel it first, then wait longer
+    threads.add(processes_thread, wait_ms=5000, before_quit=processes_collector.cancel)
 
     # —— alerts ————————————————————————————————————————————————————————
     from pulse_hwm.alerts.notifier import AlertChannels, AlertManager

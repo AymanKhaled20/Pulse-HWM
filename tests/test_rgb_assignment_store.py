@@ -6,6 +6,7 @@ from pulse_hwm.rgb.assignment_store import (
     assign,
     assignments_from_blob,
     clear,
+    drop_unreachable,
     entry_of,
     parse_blob,
     rename_driver,
@@ -31,6 +32,19 @@ def test_rename_driver_keeps_newer_entry_and_is_noop_when_clean():
 
     clean = assign("{}", "openrgb", "openrgb:0", "static", True)
     assert rename_driver(clean, "composite", "openrgb") == clean
+
+
+def test_drop_unreachable_removes_retired_driver_keys():
+    # the exact shape found in a real user DB: native-driver leftovers next
+    # to live OpenRGB entries (they forced a rescan on every launch)
+    blob = assign("{}", "aula_f75", "aula:0", "breathe", True)
+    blob = assign(blob, "openrgb", "aula:0", "breathe", True)
+    blob = assign(blob, "openrgb", "openrgb:2", "static", True)
+
+    cleaned = drop_unreachable(blob, "openrgb", "openrgb:")
+
+    assert list(parse_blob(cleaned)) == ["openrgb/openrgb:2"]
+    assert drop_unreachable(cleaned, "openrgb", "openrgb:") == cleaned
 
 
 def test_empty_and_corrupt_blobs_are_empty():

@@ -37,6 +37,7 @@ class ProcessesCollector(QObject):
         self.max_rows = max(50, int(max_rows))
         self._scanner = ProcessScanner()
         self._active = True
+        self._cancelled = False
         self._timer: QTimer | None = None
 
     # ── lifecycle (called on the worker thread) ────────────────────────────
@@ -72,11 +73,26 @@ class ProcessesCollector(QObject):
         if self._timer is not None and self._active:
             self._timer.start(int(self.interval_s * 1000))
 
+    def cancel(self) -> None:
+        """Shutdown hook (UI thread): stop emitting.
+
+        A full scan can take longer than the thread's stop timeout. Without
+        this, a scan still running at quit finished after Qt had deleted
+        the collector and crashed with "Signal source has been deleted".
+        A plain bool write is safe to read from the worker thread.
+        """
+        self._cancelled = True
+
     def _tick(self) -> None:
-        if not self._active:
+        if not self._active or self._cancelled:
             return
         snap = self.snapshot()
-        self.updated.emit(snap)
+        if self._cancelled:
+            return
+        try:
+            self.updated.emit(snap)
+        except RuntimeError:  # C++ side already torn down at quit
+            pass
 
     def refresh_now(self) -> None:
         """Slot: run an immediate scan (queued from the UI thread)."""

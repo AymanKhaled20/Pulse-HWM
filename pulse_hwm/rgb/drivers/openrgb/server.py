@@ -58,12 +58,53 @@ def _find_bundled() -> str:
     raise OrgbServerNotFound("OpenRGB.exe not found under app assets")
 
 
+def _kill_with_parent(proc: subprocess.Popen):
+    """Tie the spawned server's life to ours (Windows job object).
+
+    stop() covers a clean quit, but a crash, Task Manager "End task" or a
+    debugger kill skipped it and left OpenRGB running in the background.
+    With KILL_ON_JOB_CLOSE, Windows ends the child as soon as the last
+    handle to the job closes — which happens when this process exits for
+    any reason. Optional: returns None (old behavior) if it can't be set up.
+    """
+    if sys.platform != "win32":
+        return None
+    try:
+        import win32api
+        import win32con
+        import win32job
+
+        job = win32job.CreateJobObject(None, "")
+        info = win32job.QueryInformationJobObject(
+            job, win32job.JobObjectExtendedLimitInformation
+        )
+        info["BasicLimitInformation"][
+            "LimitFlags"
+        ] |= win32job.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        win32job.SetInformationJobObject(
+            job, win32job.JobObjectExtendedLimitInformation, info
+        )
+        handle = win32api.OpenProcess(
+            win32con.PROCESS_SET_QUOTA | win32con.PROCESS_TERMINATE,
+            False,
+            proc.pid,
+        )
+        try:
+            win32job.AssignProcessToJobObject(job, handle)
+        finally:
+            win32api.CloseHandle(handle)
+        return job
+    except Exception:
+        return None
+
+
 class OrgbServer:
     """Spawn/attach policy for one SDK server endpoint."""
 
     def __init__(self, port: int = P.DEFAULT_PORT) -> None:
         self._port = port
         self._proc: subprocess.Popen[bytes] | None = None  # OUR child only
+        self._job = None  # Windows job handle; must live as long as the child
 
     @property
     def port(self) -> int:
@@ -89,6 +130,7 @@ class OrgbServer:
             [exe, "--server", "--server-port", str(self._port)],
             **kwargs,
         )
+        self._job = _kill_with_parent(proc)
         deadline = time.monotonic() + 60.0  # first run does full HW detection
         while time.monotonic() < deadline:
             if self.is_port_open():
@@ -106,6 +148,7 @@ class OrgbServer:
         """Best-effort terminate of OUR child; foreign servers are left."""
         proc = self._proc
         self._proc = None
+        self._job = None  # dropping the handle also ends the job's process
         if proc is None or proc.poll() is not None:
             return
         try:

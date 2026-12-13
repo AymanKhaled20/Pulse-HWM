@@ -152,11 +152,14 @@ def missing_assigned_devices(
 def _repair_legacy_assignment_keys(db) -> None:
     """Assignments saved while a "composite" wrapper driver existed were
     keyed "composite/<device>", which the planner never matched. Move them
-    to "openrgb/<device>" once so the user's saved effects start working."""
+    to "openrgb/<device>" once so the user's saved effects start working.
+    Then drop entries of retired drivers (OpenRGB only reports
+    "openrgb:<n>" ids), which would otherwise trigger a rescan every run."""
     from pulse_hwm.rgb import assignment_store
 
     blob = app_settings.load(db).rgb_device_assignment
     repaired = assignment_store.rename_driver(blob, "composite", "openrgb")
+    repaired = assignment_store.drop_unreachable(repaired, "openrgb", "openrgb:")
     if repaired != blob:
         app_settings.save_field(db, "rgb_device_assignment", repaired)
-        log.info("moved legacy composite/* RGB assignments to openrgb/*")
+        log.info("repaired legacy RGB assignments (composite/aula keys)")
