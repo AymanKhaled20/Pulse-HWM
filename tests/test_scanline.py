@@ -26,7 +26,13 @@ def _render(width: int, height: int):
     host.setStyleSheet(f"background: {GREY.name()}")
     overlay = ScanlineOverlay(host)
     overlay.setGeometry(0, 0, width, height)
-    return host.grab().toImage()
+    # Render into a DPR=1 canvas: grab() follows the screen's scale, so at
+    # 200% it returns a 2x image and the row maths below would be off.
+    image = QImage(width, height, QImage.Format.Format_ARGB32)
+    image.setDevicePixelRatio(1.0)
+    image.fill(Qt.GlobalColor.transparent)
+    host.render(image)
+    return image
 
 
 def test_a_dark_line_every_spacing_rows_across_the_full_width(app):
