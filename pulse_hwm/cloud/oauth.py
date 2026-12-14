@@ -39,12 +39,16 @@ class OauthCoordinator:
         self._store = store
         self.pending: PendingFlow | None = None
 
-    def start(self, provider: str) -> str:
-        """Return the authorize URL to open in the system browser."""
+    def start(self, provider: str, age_confirmed: bool = False) -> str:
+        """Return the authorize URL to open in the system browser.
+        age_confirmed: the 16+ gate passed, so the provider may CREATE an
+        account (signing in to an existing one never needs it)."""
         flow_id = pkce.new_flow_id()
         verifier = pkce.new_code_verifier()
         challenge = pkce.code_challenge(verifier)
-        url = self._client.oauth_authorize_url(provider, REDIRECT_URI, challenge)
+        url = self._client.oauth_authorize_url(
+            provider, REDIRECT_URI, challenge, age_confirmed=age_confirmed
+        )
         parked = self._store.park_verifier(flow_id, verifier, REDIRECT_URI)
         if not parked:
             raise RuntimeError("secure token store unavailable — cannot sign in")

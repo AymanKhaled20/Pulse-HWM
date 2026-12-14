@@ -11,8 +11,17 @@ both the GitHub release body and the in-app update banner — write for users.
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-13
+
 ### Added
 
+- **Works with the RGB gear you already own, no vendor apps needed.** Pulse
+  drives every device through a bundled, hidden copy of OpenRGB: MSI Mystic
+  Light motherboards, Corsair RGB RAM, Razer (including the Kraken V3 X
+  headset), Logitech G203/G102 LIGHTSYNC mice, the AULA F75 keyboard and
+  anything else OpenRGB supports. No MSI Center, Synapse or iCUE required.
+  It only listens on this PC, and the first hardware detection can take
+  about a minute.
 - **Redesigned RGB tab.** Pick OFF, EFFECTS, REACTIVE or OVERRIDE with one
   click, and only the controls for that mode are shown, so everything you
   see changes your lights.
@@ -31,12 +40,17 @@ both the GitHub release body and the in-app update banner — write for users.
   have signed in within the last 48 hours. Data stored only on this PC is
   kept.
 - **Age check:** you must be 16 or older to create an account. You enter
-  your date of birth in the app; it is never sent or stored.
+  your date of birth in the app; it is never sent or stored. An under-16
+  answer saved on this PC never locks anyone out of an account they
+  already have: Google/GitHub sign-in still works, unless an under-16
+  date is typed again.
 - **FORGOT PASSWORD can set a new password.** Type the new password before
   clicking it, and it is applied when you click the emailed link.
 
 ### Changed
 
+- **About 35% smaller install** (266 MB down to 171 MB): unused parts of
+  Qt and other libraries are no longer bundled.
 - Improved text contrast to meet accessibility (WCAG) guidelines.
 - Licence notices for the bundled fonts and components are now included.
 
@@ -49,6 +63,11 @@ both the GitHub release body and the in-app update banner — write for users.
 
 ### Fixed
 
+- Quitting Pulse while the PROCESSES list was refreshing could crash it.
+- The hidden RGB helper now always closes with Pulse, even if Pulse is
+  ended from Task Manager or crashes.
+- Pulse no longer rescans your RGB devices (about 5 seconds) on every
+  start because of settings left over from the old keyboard driver.
 - The SPEED control in OVERRIDE did nothing; you can now choose the
   override effect as well.
 - Imported effects work right away instead of after a restart.
@@ -59,28 +78,15 @@ both the GitHub release body and the in-app update banner — write for users.
 - Accounts left without a password can sign in again (use FORGOT
   PASSWORD), and the error now says so instead of pointing to Google/GitHub.
 - More reliable GPU readings and fewer dashboard glitches.
-
-## [1.4.0] - 2026-09-22
-
-### Added
-
-- **OpenRGB backend**: all your RGB devices, the AULA keyboard included,
-  are now driven through a bundled headless OpenRGB fork — no MSI Center, no Synapse, no
-  iCUE required. The backend runs hidden, is loopback-restricted, and is
-  started automatically when a device needs a frame (first hardware
-  detection can take about a minute).
-- Broad, vendor-free device coverage via OpenRGB: MSI Mystic Light
-  motherboards (JRGB + onboard zones), Razer hardware, Logitech G203/G102
-  LIGHTSYNC mice, the AULA F75 keyboard, and all other OpenRGB-supported
-  devices on the machine. (The Razer Kraken V3 X headset is skipped: OpenRGB
-  can't drive it yet.)
+- Switching to and from the DASHBOARD tab is instant again; before, it
+  could lag by a third of a second, and the window stuttered every second
+  while the dashboard was open.
 
 ### Removed
 
-- The vendor-SDK drivers (Logitech Lighting SDK, Razer Chroma, Corsair
-  iCUE, MSI Mystic Light SDK, ASUS Aura), the experimental raw-HID
-  first-pass drivers, and the separate AULA F75 keyboard driver (OpenRGB
-  handles it now).
+- The vendor-SDK drivers (Logitech, Razer Chroma, Corsair iCUE, MSI
+  Mystic Light SDK, ASUS Aura) and the separate AULA F75 keyboard driver.
+  OpenRGB handles all of these now.
 
 ## [1.3.0] - 2026-09-16
 ### Added
